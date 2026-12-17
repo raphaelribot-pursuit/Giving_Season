@@ -272,3 +272,10 @@ section.wrap { margin-top: 56px; }
   .flow-panel { padding: 16px; }
   .deck-foot .hint { font-size: 0.75rem; }
 }
+
+.photo-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.photo-btn:disabled { opacity: .7; cursor: progress; }
+.photo-or { font-size: 0.85rem; color: var(--ink-3); }
+.photo-note { background: var(--brand-soft); color: var(--ink); border-radius: 10px; padding: 10px 12px; font-size: 0.9rem; margin: 0 0 10px; }
+.mini-spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--brand-soft); border-top-color: var(--brand); animation: spin 1s linear infinite; display: inline-block; }
+@media (max-width: 760px) { .photo-btn { width: 100%; } .photo-or { width: 100%; text-align: center; } }

@@ -75,6 +75,26 @@ function parse(text: string): Item[] {
 
 const weightOf = (it: Item) => (it.fixedLbs ?? it.unit * it.qty);
 const fmtLbs = (n: number) => `${n >= 10 ? Math.round(n) : Math.round(n * 10) / 10} lbs`;
+const PHOTO_API = "https://grimmm.zo.space/api/donate-photo";
+
+function shrinkImage(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const max = 1568;
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width * k);
+      c.height = Math.round(img.height * k);
+      c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
+      resolve(c.toDataURL("image/jpeg", 0.85));
+    };
+    img.onerror = () => reject(new Error("We couldn't read that photo. Try another one."));
+    img.src = URL.createObjectURL(file);
+  });
+}
+
 const reduceMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const wait = (ms: number) => new Promise((r) => setTimeout(r, reduceMotion() ? 0 : ms));
 
@@ -94,6 +114,41 @@ export default function Flow({ onStageChange }: { onStageChange?: (s: Stage) => 
   const [stage, setStageRaw] = useState<Stage>("start");
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
+  const [photoEnabled, setPhotoEnabled] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoNote, setPhotoNote] = useState("");
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    fetch(PHOTO_API, { headers: { Accept: "application/json" } })
+      .then((r) => r.json())
+      .then((d) => setPhotoEnabled(Boolean(d?.enabled)))
+      .catch(() => setPhotoEnabled(false));
+  }, []);
+
+  async function onPhoto(file: File) {
+    setError("");
+    setPhotoNote("");
+    setPhotoBusy(true);
+    try {
+      const image = await shrinkImage(file);
+      const res = await fetch(PHOTO_API, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ image }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error || "Photo check failed. Type your list instead.");
+      const found: { name: string; quantity: number }[] = data.items ?? [];
+      if (!found.length) throw new Error("We couldn't spot any items in that photo. Try a closer shot or type your list.");
+      setDraft(found.map((i) => (i.quantity > 1 ? `${i.quantity} ${i.name}` : i.name)).join(", "));
+      setPhotoNote(`We spotted ${found.length} ${found.length === 1 ? "item" : "items"}. Fix anything we got wrong, then check your bag.`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Photo check failed. Type your list instead.");
+    } finally {
+      setPhotoBusy(false);
+    }
+  }
   const [items, setItems] = useState<Item[]>([]);
   const [revealed, setRevealed] = useState(0);
   const [revealDone, setRevealDone] = useState(false);
@@ -264,6 +319,27 @@ export default function Flow({ onStageChange }: { onStageChange?: (s: Stage) => 
               run(draft);
             }}
           >
+            {photoEnabled && (
+              <div className="photo-row">
+                <button type="button" className="btn-secondary photo-btn" disabled={photoBusy} onClick={() => fileRef.current?.click()}>
+                  {photoBusy ? <><span className="mini-spin" aria-hidden="true" /> Reading your photo…</> : <>📷 Snap a photo of your items</>}
+                </button>
+                <span className="photo-or">or type them below</span>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  className="sr-only"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = "";
+                    if (f) onPhoto(f);
+                  }}
+                />
+              </div>
+            )}
+            {photoNote && <p className="photo-note" role="status">{photoNote}</p>}
             <label htmlFor="items" className="sr-only">Items to donate</label>
             <textarea
               id="items"

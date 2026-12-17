@@ -12,6 +12,10 @@ List your items → **Checking** → **Found** (each item revealed with its verd
 
 The guided flow is adapted from Raphael's prototype in `can-i-donate/`, running on the verified rules in `app/src/rules.ts`. Weights are rough estimates from typical item sizes, labeled as such, and don't come from NYCP.
 
+## Photo input
+
+"Snap a photo" sends a resized photo to `https://grimmm.zo.space/api/donate-photo` (a Zo Space route that calls Claude vision). The model only *lists* what it sees. The list goes into the text box for the donor to correct, and the verdicts still come from `rules.ts`. The button only appears when the endpoint has an `ANTHROPIC_API_KEY` set, and it's rate-limited to 12 photos per visitor per hour.
+
 ## How it answers
 
 | Result | Meaning | Source list |
