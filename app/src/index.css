@@ -279,3 +279,11 @@ section.wrap { margin-top: 56px; }
 .photo-note { background: var(--brand-soft); color: var(--ink); border-radius: 10px; padding: 10px 12px; font-size: 0.9rem; margin: 0 0 10px; }
 .mini-spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--brand-soft); border-top-color: var(--brand); animation: spin 1s linear infinite; display: inline-block; }
 @media (max-width: 760px) { .photo-btn { width: 100%; } .photo-or { width: 100%; text-align: center; } }
+
+.scan { position: relative; overflow: hidden; border-radius: 14px; border: 1px solid var(--line); }
+.scan img { display: block; width: min(320px, 78vw); max-height: 220px; object-fit: cover; }
+.scan::after { content: ""; position: absolute; left: 0; right: 0; height: 30%; top: -30%; background: linear-gradient(to bottom, transparent, rgba(31,95,74,.35), transparent); animation: scan 1.4s ease-in-out infinite; }
+@keyframes scan { to { top: 100%; } }
+.found-head { display: flex; align-items: center; gap: 14px; }
+.found-thumb { width: 72px; height: 72px; object-fit: cover; border-radius: 12px; border: 1px solid var(--line); flex: none; }
+.chip:disabled { opacity: .5; cursor: progress; }

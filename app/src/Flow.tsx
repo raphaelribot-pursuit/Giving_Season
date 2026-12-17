@@ -75,9 +75,28 @@ function parse(text: string): Item[] {
 
 const weightOf = (it: Item) => (it.fixedLbs ?? it.unit * it.qty);
 const fmtLbs = (n: number) => `${n >= 10 ? Math.round(n) : Math.round(n * 10) / 10} lbs`;
-const PHOTO_API = "https://grimmm.zo.space/api/donate-photo";
+const PHOTO_API = "https://can-i-donate.vercel.app/api/classify";
 
-function shrinkImage(file: File): Promise<string> {
+const SAMPLE_PHOTOS = [
+  { label: "📷 Sample photo", src: "samples/pantry-sample.jpg" },
+  { label: "📷 Full pantry photo", src: "samples/pantry-full.jpg" },
+];
+
+function fromVision(list: { name?: string; quantity?: number; est_weight_lbs?: number }[]): Item[] {
+  return list
+    .filter((i) => typeof i?.name === "string" && i.name.trim())
+    .slice(0, 20)
+    .map((i, id) => {
+      const name = i.name!.trim();
+      const qty = Math.max(1, Math.round(Number(i.quantity) || 1));
+      const est = Number(i.est_weight_lbs);
+      const unit = est > 0 ? est / qty : (WEIGHTS.find(([re]) => re.test(name.toLowerCase())) ?? [null, 1])[1];
+      const result = checkItem(name);
+      return { id, name: name.charAt(0).toUpperCase() + name.slice(1), qty, unit, fixedLbs: null, group: groupOf(result), result, decision: null, asked: false };
+    });
+}
+
+function shrinkImage(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => {
@@ -114,40 +133,64 @@ export default function Flow({ onStageChange }: { onStageChange?: (s: Stage) => 
   const [stage, setStageRaw] = useState<Stage>("start");
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
-  const [photoEnabled, setPhotoEnabled] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
-  const [photoNote, setPhotoNote] = useState("");
+  const [photo, setPhoto] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    fetch(PHOTO_API, { headers: { Accept: "application/json" } })
-      .then((r) => r.json())
-      .then((d) => setPhotoEnabled(Boolean(d?.enabled)))
-      .catch(() => setPhotoEnabled(false));
-  }, []);
-
-  async function onPhoto(file: File) {
+  async function onPhoto(file: Blob) {
+    if (photoBusy) return;
     setError("");
-    setPhotoNote("");
     setPhotoBusy(true);
+    let image: string;
     try {
-      const image = await shrinkImage(file);
-      const res = await fetch(PHOTO_API, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ image }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data?.error || "Photo check failed. Type your list instead.");
-      const found: { name: string; quantity: number }[] = data.items ?? [];
-      if (!found.length) throw new Error("We couldn't spot any items in that photo. Try a closer shot or type your list.");
-      setDraft(found.map((i) => (i.quantity > 1 ? `${i.quantity} ${i.name}` : i.name)).join(", "));
-      setPhotoNote(`We spotted ${found.length} ${found.length === 1 ? "item" : "items"}. Fix anything we got wrong, then check your bag.`);
+      image = await shrinkImage(file);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Photo check failed. Type your list instead.");
+      setPhotoBusy(false);
+      setError(e instanceof Error ? e.message : "We couldn't read that photo.");
+      return;
+    }
+    setPhoto(image);
+    setStage("checking");
+    const ctrl = new AbortController();
+    const timer = window.setTimeout(() => ctrl.abort(), 45000);
+    try {
+      const [res] = await Promise.all([
+        fetch(PHOTO_API, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ image }),
+          signal: ctrl.signal,
+        }),
+        wait(1500),
+      ]);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error("Photo check failed. Type your list instead.");
+      const found = fromVision(Array.isArray(data?.items) ? data.items : []);
+      if (!found.length) throw new Error("We couldn't spot any items in that photo. Try a closer shot or type your list.");
+      await reveal(found);
+    } catch (e) {
+      setPhoto(null);
+      setStage("start");
+      setError(e instanceof Error && e.name !== "AbortError" ? e.message : "That took too long. Type your list instead.");
     } finally {
+      window.clearTimeout(timer);
       setPhotoBusy(false);
     }
+  }
+
+  async function onSamplePhoto(src: string) {
+    try {
+      const blob = await (await fetch(src)).blob();
+      await onPhoto(blob);
+    } catch {
+      setError("Couldn't load the sample photo.");
+    }
+  }
+
+  function editList() {
+    setDraft(items.map((i) => (i.qty > 1 && !i.fixedLbs ? `${i.qty} ${i.name.toLowerCase()}` : i.fixedLbs ? `${i.fixedLbs} lbs ${i.name.toLowerCase()}` : i.name.toLowerCase())).join(", "));
+    setPhoto(null);
+    setStage("start");
   }
   const [items, setItems] = useState<Item[]>([]);
   const [revealed, setRevealed] = useState(0);
@@ -188,6 +231,19 @@ export default function Flow({ onStageChange }: { onStageChange?: (s: Stage) => 
     wasUnlocked.current = unlocked;
   }, [unlocked, stage]);
 
+  async function reveal(list: Item[]) {
+    setItems(list);
+    setRevealed(0);
+    setRevealDone(false);
+    setStage("found");
+    for (let n = 1; n <= list.length; n++) {
+      await wait(260);
+      setRevealed(n);
+    }
+    await wait(450);
+    setRevealDone(true);
+  }
+
   async function run(text: string) {
     const parsed = parse(text);
     if (!parsed.length) {
@@ -195,19 +251,10 @@ export default function Flow({ onStageChange }: { onStageChange?: (s: Stage) => 
       return;
     }
     setError("");
+    setPhoto(null);
     setStage("checking");
     await wait(1100);
-    const sorted = [...parsed];
-    setItems(sorted);
-    setRevealed(0);
-    setRevealDone(false);
-    setStage("found");
-    for (let n = 1; n <= sorted.length; n++) {
-      await wait(260);
-      setRevealed(n);
-    }
-    await wait(450);
-    setRevealDone(true);
+    await reveal(parsed);
   }
 
   function startPack() {
@@ -303,6 +350,7 @@ export default function Flow({ onStageChange }: { onStageChange?: (s: Stage) => 
 
   function restart() {
     setItems([]);
+    setPhoto(null);
     setStage("start");
   }
 
@@ -319,27 +367,24 @@ export default function Flow({ onStageChange }: { onStageChange?: (s: Stage) => 
               run(draft);
             }}
           >
-            {photoEnabled && (
-              <div className="photo-row">
-                <button type="button" className="btn-secondary photo-btn" disabled={photoBusy} onClick={() => fileRef.current?.click()}>
-                  {photoBusy ? <><span className="mini-spin" aria-hidden="true" /> Reading your photo…</> : <>📷 Snap a photo of your items</>}
-                </button>
-                <span className="photo-or">or type them below</span>
-                <input
-                  ref={fileRef}
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  className="sr-only"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    e.target.value = "";
-                    if (f) onPhoto(f);
-                  }}
-                />
-              </div>
-            )}
-            {photoNote && <p className="photo-note" role="status">{photoNote}</p>}
+            <div className="photo-row">
+              <button type="button" className="btn-secondary photo-btn" disabled={photoBusy} onClick={() => fileRef.current?.click()}>
+                📷 Snap a photo of your items
+              </button>
+              <span className="photo-or">or type them below</span>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="sr-only"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (f) onPhoto(f);
+                }}
+              />
+            </div>
             <label htmlFor="items" className="sr-only">Items to donate</label>
             <textarea
               id="items"
@@ -362,6 +407,11 @@ export default function Flow({ onStageChange }: { onStageChange?: (s: Stage) => 
                     {s.label}
                   </button>
                 ))}
+                {SAMPLE_PHOTOS.map((p) => (
+                  <button type="button" key={p.src} className="chip" disabled={photoBusy} onClick={() => onSamplePhoto(p.src)}>
+                    {p.label}
+                  </button>
+                ))}
               </div>
               <button type="submit" className="btn-primary" disabled={!draft.trim()}>
                 Check my bag
@@ -375,17 +425,27 @@ export default function Flow({ onStageChange }: { onStageChange?: (s: Stage) => 
 
       {stage === "checking" && (
         <div className="flow-panel flow-center" aria-live="polite">
-          <div className="spinner" aria-hidden="true" />
-          <p className="flow-big">Checking against NYCP's donation rules…</p>
+          {photo ? (
+            <div className="scan"><img src={photo} alt="Your photo" /></div>
+          ) : (
+            <div className="spinner" aria-hidden="true" />
+          )}
+          <p className="flow-big">{photo ? "Spotting items in your photo…" : "Checking against NYCP's donation rules…"}</p>
+          {photo && <p className="flow-sub">This can take up to 15 seconds.</p>}
         </div>
       )}
 
       {stage === "found" && (
         <div className="flow-panel">
-          <h2 className="flow-title">
-            Found {revealed} {revealed === 1 ? "item" : "items"}
-          </h2>
-          <p className="flow-sub">Checked against NYCP's published lists</p>
+          <div className="found-head">
+            {photo && <img className="found-thumb" src={photo} alt="Your photo" />}
+            <div>
+              <h2 className="flow-title">
+                Found {revealed} {revealed === 1 ? "item" : "items"}
+              </h2>
+              <p className="flow-sub">{photo ? "Spotted by AI, then checked against NYCP's published lists" : "Checked against NYCP's published lists"}</p>
+            </div>
+          </div>
           <ul className="found-list" aria-live="polite">
             {items.slice(0, revealed).map((it) => {
               const g = GROUP_META[it.group];
@@ -402,6 +462,7 @@ export default function Flow({ onStageChange }: { onStageChange?: (s: Stage) => 
           </ul>
           <div className={`reveal-cta ${revealDone ? "show" : ""}`}>
             <button type="button" className="btn-primary btn-wide" onClick={startPack}>Pack my bag →</button>
+            {photo && <button type="button" className="btn-link" onClick={editList}>✎ Something wrong? Edit the list</button>}
             <button type="button" className="btn-link" onClick={restart}>Start over</button>
           </div>
         </div>
