@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f5130">
+<title>Can I Donate This?</title>
+<!--
+  Can I Donate This? (built for New York Common Pantry, not with them)
+  Single-file, mobile-first prototype. No build step: open this file or serve the folder.
+
+  FLOW: Start → Checking → Found (animated reveal) → Pack (swipe deck + bag meter) → Your bag → Drop-off or Pickup
+
+  HOW THE CLASSIFIER PLUGS IN (for the Claude dev)
+  - Set CONFIG.apiUrl to your endpoint. The page POSTs JSON:
+        { "text": "3 cans tuna, oats" }            (typed list)
+        { "image": "data:image/jpeg;base64,..." }  (photo, already shrunk to max 1568px)
+  - Respond with JSON matching the PRD schema:
+        { "items": [ { "name": "canned tuna", "quantity": 3,
+                       "group": "most_needed|accepted|contact_first|cannot_accept|unsure",
+                       "reason": "one plain sentence", "rule_cited": "short quote of NYCP rule",
+                       "est_weight_lbs": 1.2 } ],          // weight for the whole quantity
+          "total_est_weight_lbs": 12 }
+  - Keep the API key on the server. Never put it in this file.
+  - With apiUrl empty, typed lists run through mockClassify() below (keyword rules taken
+    from our briefs, NOT yet checked against NYCP's site). Photos need the real endpoint.
+
+  SWIPE RULES (verdicts come from NYCP's rules; the donor only decides what to bring)
+  - Right / "Pack it": puts the item in the bag. Contact-first items ask the donor to contact NYCP first.
+  - Left / "Leave it": leaves the item at home. Always allowed.
+  - Can't-accept items refuse to go right: the card springs back and shows the reason.
+  - Keyboard: ← leave, → pack.
+-->
+<style>
+  :root {
+    --bg: #f6f4ef; --card: #ffffff; --ink: #1d2320; --muted: #5d6661; --line: #e3e0d8;
+    --brand: #1f5130; --brand-ink: #ffffff; --brand-soft: #e6efe8;
+    --good: #1f7a3d; --good-soft: #e3f3e8;
+    --warn: #9a5b00; --warn-soft: #fdf1dc;
+    --bad: #b3261e;  --bad-soft: #fbe7e5;
+    --gold: #c98a00;
+    --radius: 16px;
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font); -webkit-text-size-adjust: 100%; }
+  body { min-height: 100dvh; display: flex; flex-direction: column; overflow-x: hidden; }
+  .app { width: 100%; max-width: 480px; margin: 0 auto; padding: 0 18px calc(24px + env(safe-area-inset-bottom)); flex: 1; display: flex; flex-direction: column; }
+  header.bar { padding: calc(14px + env(safe-area-inset-top)) 0 10px; display: flex; align-items: center; gap: 10px; }
+  .logo { width: 34px; height: 34px; border-radius: 10px; background: var(--brand); color: var(--brand-ink); display: grid; place-items: center; font-weight: 700; font-size: 18px; }
+  .bar-title { font-weight: 700; font-size: 16px; }
+  .bar-sub { font-size: 12px; color: var(--muted); }
+  .screen { display: none; flex: 1; flex-direction: column; animation: fade .2s ease; }
+  .screen.active { display: flex; }
+  @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  h1 { font-size: 28px; line-height: 1.15; margin: 18px 0 8px; letter-spacing: -0.01em; }
+  h2 { font-size: 20px; margin: 18px 0 8px; }
+  p { line-height: 1.45; margin: 0 0 12px; }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; }
+
+  .btn { appearance: none; border: 0; border-radius: 14px; font: inherit; font-weight: 600; font-size: 17px;
+         min-height: 54px; padding: 14px 18px; width: 100%; cursor: pointer; display: flex; align-items: center;
+         justify-content: center; gap: 10px; text-decoration: none; -webkit-tap-highlight-color: transparent; }
+  .btn-primary { background: var(--brand); color: var(--brand-ink); }
+  .btn-secondary { background: var(--card); color: var(--ink); border: 1.5px solid var(--line); }
+  .btn-link { background: none; color: var(--brand); min-height: 44px; font-size: 15px; }
+  .btn:active { transform: scale(.98); }
+  .btn[disabled] { opacity: .4; pointer-events: none; }
+  .stack > * + * { margin-top: 12px; }
+  .big-choice { flex-direction: column; min-height: 112px; font-size: 18px; }
+  .big-choice .ico { font-size: 30px; line-height: 1; }
+  .big-choice .hint { font-weight: 400; font-size: 13px; opacity: .8; }
+
+  textarea { width: 100%; min-height: 120px; border-radius: 14px; border: 1.5px solid var(--line); padding: 14px;
+             font: inherit; font-size: 17px; background: var(--card); color: var(--ink); resize: vertical; }
+  textarea:focus { outline: 3px solid var(--brand-soft); border-color: var(--brand); }
+  .typed { display: none; }
+  .typed.open { display: block; }
+
+  .demo { margin-top: 22px; padding-top: 14px; border-top: 1px dashed var(--line); }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .chip { border: 1.5px solid var(--line); background: var(--card); border-radius: 999px; padding: 9px 14px; font: inherit; font-size: 14px; color: var(--ink); cursor: pointer; }
+
+  .checking { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 18px; }
+  .spinner { width: 54px; height: 54px; border-radius: 50%; border: 5px solid var(--brand-soft); border-top-color: var(--brand); animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .thumb { width: 120px; height: 120px; object-fit: cover; border-radius: 14px; border: 1.5px solid var(--line); }
+  .scan { position: relative; overflow: hidden; border-radius: 14px; }
+  .scan .thumb { width: min(300px, 80vw); height: auto; max-height: 200px; object-fit: cover; display: block; }
+  .scan::after { content: ""; position: absolute; left: 0; right: 0; height: 30%; top: -30%;
+                 background: linear-gradient(to bottom, transparent, rgba(31,81,48,.35), transparent); animation: scan 1.4s ease-in-out infinite; }
+  @keyframes scan { to { top: 100%; } }
+
+  /* ---- Found (reveal) ---- */
+  .found-head { display: flex; align-items: center; gap: 14px; margin: 14px 0 6px; }
+  .found-head .thumb { width: 72px; height: 72px; flex: none; }
+  .found-head h1 { margin: 0; }
+  .found-list { list-style: none; margin: 10px 0 0; padding: 0; }
+  .found-list li { display: flex; align-items: center; gap: 12px; background: var(--card); border-radius: 14px; padding: 12px 14px;
+                   margin-top: 8px; animation: drop .35s cubic-bezier(.2,.9,.3,1.3) both; }
+  @keyframes drop { from { opacity: 0; transform: translateY(-14px) scale(.96); } to { opacity: 1; transform: none; } }
+  .f-badge { width: 30px; height: 30px; border-radius: 50%; flex: none; display: grid; place-items: center; font-weight: 800; color: #fff;
+             background: var(--line); transition: background .25s; }
+  .f-badge.flip { animation: flip .4s ease; }
+  @keyframes flip { 0% { transform: rotateY(0); } 50% { transform: rotateY(90deg); } 100% { transform: rotateY(0); } }
+  .f-text { flex: 1; min-width: 0; }
+  .f-name { font-weight: 600; }
+  .f-sub { font-size: 13px; color: var(--muted); }
+  .bg-most_needed, .bg-accepted { background: var(--good) !important; }
+  .bg-contact_first { background: var(--warn) !important; }
+  .bg-cannot_accept { background: var(--bad) !important; }
+  .reveal-cta { margin-top: 18px; opacity: 0; transform: translateY(8px); transition: opacity .3s, transform .3s; pointer-events: none; }
+  .reveal-cta.show { opacity: 1; transform: none; pointer-events: auto; }
+
+  /* ---- Pack (deck) ---- */
+  .meter { background: var(--card); border-radius: var(--radius); padding: 12px 14px 14px; margin-top: 8px; }
+  .meter-top { display: flex; justify-content: space-between; align-items: baseline; font-size: 14px; }
+  .meter-top b { font-size: 20px; }
+  .track { position: relative; height: 14px; border-radius: 999px; background: var(--brand-soft); margin-top: 10px; }
+  .fill { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 999px; background: var(--brand); transition: width .45s cubic-bezier(.2,.9,.3,1.1), background .3s; }
+  .meter.unlocked .fill { background: var(--gold); }
+  .mark { position: absolute; top: -5px; bottom: -5px; width: 2px; background: var(--ink); }
+  .mark span { position: absolute; top: 22px; left: 50%; transform: translateX(-50%); font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .meter-goal { font-size: 12px; color: var(--muted); margin-top: 16px; }
+  .meter.unlocked .meter-goal { color: var(--gold); font-weight: 700; }
+
+  .progress { text-align: center; font-size: 13px; color: var(--muted); margin: 14px 0 8px; }
+  .deck { position: relative; height: 300px; }
+  .c3 { position: absolute; inset: 0; background: var(--card); border-radius: 20px; padding: 20px; box-shadow: 0 6px 24px rgba(0,0,0,.08);
+        border-top: 8px solid var(--line); display: flex; flex-direction: column; touch-action: pan-y; user-select: none; -webkit-user-select: none;
+        transition: transform .25s ease, opacity .25s ease; will-change: transform; cursor: grab; }
+  .c3.dragging { transition: none; cursor: grabbing; }
+  .c3.behind { transform: scale(.94) translateY(14px); opacity: .7; pointer-events: none; }
+  .c3.g-most_needed, .c3.g-accepted { border-top-color: var(--good); }
+  .c3.g-contact_first { border-top-color: var(--warn); }
+  .c3.g-cannot_accept { border-top-color: var(--bad); }
+  .c-badge { align-self: flex-start; border-radius: 999px; padding: 5px 11px; font-size: 13px; font-weight: 700; }
+  .g-most_needed .c-badge { background: var(--good); color: #fff; }
+  .g-accepted .c-badge { background: var(--good-soft); color: var(--good); }
+  .g-contact_first .c-badge { background: var(--warn-soft); color: var(--warn); }
+  .g-cannot_accept .c-badge { background: var(--bad-soft); color: var(--bad); }
+  .c-name { font-size: 26px; font-weight: 700; margin: 14px 0 6px; line-height: 1.15; }
+  .c-reason { font-size: 16px; line-height: 1.4; }
+  .c-rule { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .c-foot { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .stepper { display: flex; align-items: center; border: 1.5px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .stepper button { width: 44px; height: 44px; border: 0; background: none; font-size: 22px; color: var(--ink); cursor: pointer; }
+  .stepper span { min-width: 30px; text-align: center; font-weight: 700; }
+  .c-weight { font-size: 14px; color: var(--muted); }
+  .c-contact { display: none; background: var(--warn-soft); color: var(--warn); border-radius: 12px; padding: 10px 12px; margin-top: 12px; font-size: 14px; }
+  .c-contact a { color: var(--warn); font-weight: 700; }
+  .c3.ask .c-contact { display: block; animation: drop .3s ease both; }
+  .c3.shake { animation: shake .45s ease; }
+  @keyframes shake { 0%,100% { transform: translateX(0); } 20% { transform: translateX(14px) rotate(1deg); } 40% { transform: translateX(-10px); } 60% { transform: translateX(7px); } 80% { transform: translateX(-4px); } }
+  .c3.shake .c-reason { color: var(--bad); font-weight: 700; }
+  .stamp { position: absolute; top: 22px; padding: 4px 10px; border: 3px solid; border-radius: 8px; font-weight: 800; font-size: 20px; letter-spacing: .05em; opacity: 0; pointer-events: none; }
+  .stamp-pack { right: 18px; color: var(--good); transform: rotate(10deg); }
+  .stamp-leave { left: 18px; color: var(--muted); transform: rotate(-10deg); }
+  .stamp-no { right: 18px; color: var(--bad); transform: rotate(10deg); }
+
+  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; }
+  .act-leave { background: var(--card); color: var(--ink); border: 1.5px solid var(--line); }
+  .act-pack { background: var(--good); color: #fff; }
+  .act-pack.no { background: var(--bad-soft); color: var(--bad); }
+  .act-pack.ask { background: var(--warn); }
+  .deck-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
+  .deck-foot .btn-link { width: auto; padding: 0 4px; }
+  .hint { font-size: 12px; color: var(--muted); }
+
+  /* ---- Bag ---- */
+  .bag-list { list-style: none; margin: 0; padding: 0; }
+  .bag-list li { display: flex; justify-content: space-between; gap: 10px; background: var(--card); border-radius: 12px; padding: 12px 14px; margin-top: 8px; }
+  .bag-list .tag { font-size: 12px; color: var(--warn); font-weight: 700; }
+  .bag-list.home li { background: transparent; border: 1.5px dashed var(--line); color: var(--muted); }
+  .weight { margin: 20px 0 6px; background: var(--brand-soft); border-radius: var(--radius); padding: 14px 16px; }
+  .weight b { font-size: 22px; }
+  .note { font-size: 13px; color: var(--muted); background: var(--card); border-radius: 12px; padding: 10px 12px; margin: 10px 0 16px; }
+
+  .card { background: var(--card); border-radius: var(--radius); padding: 18px; }
+  .card + .card { margin-top: 12px; }
+  .addr { font-size: 20px; font-weight: 700; margin: 4px 0 10px; }
+  .hours { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; font-size: 15px; margin-bottom: 14px; }
+  .hours dt { color: var(--muted); }
+  .hours dd { margin: 0; font-weight: 600; }
+  ul.swap { margin: 6px 0 0; padding-left: 20px; }
+  ul.swap li { margin: 4px 0; }
+  .hero-ok { font-size: 44px; }
+
+  .error { background: var(--bad-soft); color: var(--bad); border-radius: 12px; padding: 12px 14px; font-size: 15px; margin: 12px 0; display: none; }
+  .error.show { display: block; }
+  .toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translate(-50%, 30px); opacity: 0;
+           background: var(--ink); color: #fff; padding: 12px 16px; border-radius: 12px; font-size: 15px; max-width: 90vw; text-align: center;
+           transition: opacity .25s, transform .25s; pointer-events: none; z-index: 10; }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  .toast.gold { background: var(--gold); }
+
+  footer.foot { margin-top: auto; padding-top: 24px; font-size: 13px; color: var(--muted); text-align: center; }
+  footer.foot a { color: var(--muted); }
+  .links { display: flex; justify-content: center; gap: 14px; flex-wrap: wrap; margin: 6px 0 10px; }
+  .links a { color: var(--brand); font-weight: 600; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="bar">
+    <div class="logo" aria-hidden="true">✓</div>
+    <div>
+      <div class="bar-title">Can I Donate This?</div>
+      <div class="bar-sub">For New York Common Pantry donors</div>
+    </div>
+  </header>
+
+  <!-- 1. START -->
+  <section class="screen active" id="s-start" aria-labelledby="start-h">
+    <h1 id="start-h">Got food to give to New York Common Pantry?</h1>
+    <p class="muted">Show us what you have. We'll tell you what they take, what they can't, and where to drop it off.</p>
+
+    <div class="stack" style="margin-top:12px">
+      <label class="btn btn-primary big-choice" for="photo">
+        <span class="ico" aria-hidden="true">📷</span>
+        Snap a photo
+        <span class="hint">Your shelf, bag or counter</span>
+      </label>
+      <input id="photo" class="sr" type="file" accept="image/*" capture="environment">
+
+      <button class="btn btn-secondary big-choice" id="type-toggle" aria-expanded="false" aria-controls="typed">
+        <span class="ico" aria-hidden="true">✍️</span>
+        Type a list
+        <span class="hint">e.g. 3 cans tuna, oats, box of cookies</span>
+      </button>
+
+      <div class="typed stack" id="typed">
+        <label for="list" class="sr">Your items</label>
+        <textarea id="list" placeholder="3 cans tuna, jar of pasta sauce, box of cookies, oatmeal"></textarea>
+        <button class="btn btn-primary" id="check-list">Check my items</button>
+      </div>
+    </div>
+
+    <div class="error" id="start-error" role="alert"></div>
+
+    <div class="demo">
+      <div class="small muted">Try a sample bag</div>
+      <div class="chips">
+        <button class="chip" data-demo="3 cans tuna, oats, juice boxes">Clean bag</button>
+        <button class="chip" data-demo="glass jar of peanut butter, box of cookies, 2 cans tuna">Mixed bag</button>
+        <button class="chip" data-demo="200 lbs of produce from my restaurant">Restaurant surplus</button>
+        <button class="chip" id="sample-photo">📷 Sample photo</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. CHECKING -->
+  <section class="screen" id="s-checking" aria-live="polite">
+    <div class="checking">
+      <div class="scan" id="scan-wrap" hidden><img class="thumb" id="thumb" alt="Your photo"></div>
+      <div class="spinner" id="spin" aria-hidden="true"></div>
+      <p style="font-size:18px;font-weight:600">Checking against NYCP's donation guidelines…</p>
+    </div>
+  </section>
+
+  <!-- 3. FOUND (animated reveal) -->
+  <section class="screen" id="s-found" aria-labelledby="found-h">
+    <div class="found-head">
+      <img class="thumb" id="found-thumb" alt="Your photo" hidden>
+      <div>
+        <h1 id="found-h">Found <span id="found-count">0</span> <span id="found-word">items</span></h1>
+        <div class="small muted">Checked against NYCP's guidelines</div>
+      </div>
+    </div>
+    <ul class="found-list" id="found-list" aria-live="polite"></ul>
+    <div class="reveal-cta stack" id="reveal-cta">
+      <button class="btn btn-primary" id="start-pack">Pack my bag →</button>
+      <button class="btn btn-link" data-restart>Start over</button>
+    </div>
+  </section>
+
+  <!-- 4. PACK (swipe deck) -->
+  <section class="screen" id="s-pack" aria-labelledby="pack-h">
+    <h1 id="pack-h" class="sr">Pack your bag</h1>
+    <div class="meter" id="meter">
+      <div class="meter-top"><span><b id="m-lbs">0 lbs</b> in your bag</span><span class="small muted" id="m-count">0 items</span></div>
+      <div class="track" aria-hidden="true"><div class="fill" id="m-fill"></div><div class="mark" id="m-mark"><span id="m-mark-label">75 lbs</span></div></div>
+      <div class="meter-goal" id="m-goal">Free pickup for donations over 75 lbs</div>
+    </div>
+    <div class="progress" id="pack-progress" aria-live="polite"></div>
+    <div class="deck" id="deck"></div>
+    <div class="actions">
+      <button class="btn act-leave" id="b-leave">← Leave it</button>
+      <button class="btn act-pack" id="b-pack">Pack it →</button>
+    </div>
+    <div class="deck-foot">
+      <button class="btn btn-link" id="b-undo" disabled>↶ Undo</button>
+      <span class="hint">Swipe right to pack, left to leave it home</span>
+    </div>
+  </section>
+
+  <!-- 5. YOUR BAG -->
+  <section class="screen" id="s-bag" aria-labelledby="bag-h">
+    <h1 id="bag-h">Your bag</h1>
+    <p class="muted" id="bag-empty" hidden>Nothing packed yet.</p>
+    <ul class="bag-list" id="bag-list"></ul>
+    <div id="home-wrap" hidden>
+      <h2>Leaving at home</h2>
+      <ul class="bag-list home" id="home-list"></ul>
+    </div>
+    <div class="weight">Your bag is about <b id="weight">0 lbs</b><div class="small muted">Rough estimate</div></div>
+    <div class="note">Only bring food that's unopened and not expired. We can't check dates from a photo.</div>
+    <div class="stack">
+      <button class="btn btn-primary" id="to-next">Where do I take it?</button>
+      <button class="btn btn-link" id="repack">↺ Repack</button>
+    </div>
+  </section>
+
+  <!-- 6a. DROP-OFF -->
+  <section class="screen" id="s-dropoff" aria-labelledby="drop-h">
+    <h1 id="drop-h">Drop it off</h1>
+    <div class="card">
+      <div class="small muted">New York Common Pantry</div>
+      <div class="addr">8 E 109th St, New York, NY</div>
+      <dl class="hours">
+        <dt>Mon–Sat</dt><dd>9am – 4pm</dd>
+        <dt>Sun</dt><dd>2pm – 4pm</dd>
+      </dl>
+      <a class="btn btn-primary" id="map-link" target="_blank" rel="noopener">Open in Maps</a>
+    </div>
+    <div class="card" id="swap-card" hidden>
+      <h2 style="margin-top:0">Swap the ✕ items for these</h2>
+      <p class="small muted">These are top of NYCP's most-needed list.</p>
+      <ul class="swap" id="swap-list"></ul>
+    </div>
+    <div class="stack" style="margin-top:16px">
+      <button class="btn btn-link" data-back="s-bag">← Back to my bag</button>
+    </div>
+  </section>
+
+  <!-- 6b. PICKUP -->
+  <section class="screen" id="s-pickup" aria-labelledby="pick-h">
+    <div class="hero-ok" aria-hidden="true">🚚</div>
+    <h1 id="pick-h">You qualify for a free pickup</h1>
+    <p>Donations over <span id="threshold">75</span> lbs can be picked up by NYCP at no cost.</p>
+    <div class="card">
+      <p style="margin-top:0">Your donation is about <b id="pick-weight"></b>.</p>
+      <a class="btn btn-primary" id="pickup-link" target="_blank" rel="noopener">Request a pickup</a>
+    </div>
+    <div class="stack" style="margin-top:16px">
+      <button class="btn btn-link" data-back="s-bag">← Back to my bag</button>
+    </div>
+  </section>
+
+  <footer class="foot" id="foot">
+    <div>Don't have food?</div>
+    <div class="links">
+      <a id="l-give" target="_blank" rel="noopener">Donate</a>
+      <a id="l-vol" target="_blank" rel="noopener">Volunteer</a>
+    </div>
+    <div>Built for NYCP, not with them. Always follow NYCP's own guidelines.</div>
+  </footer>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+/* ------------ CONFIG: edit these ------------ */
+const CONFIG = {
+  apiUrl: '',            // e.g. '/api/classify'. Empty = mock rules for typed lists.
+  minCheckMs: 3000,      // PRD: show "Checking…" for 3–5 s
+  revealStepMs: 260,     // gap between items dropping in on the Found screen
+  pickupOverLbs: 75,     // over this → free pickup screen
+  address: '8 E 109th St, New York, NY 10029',
+  links: {
+    // TODO: confirm each URL on NYCP's site. Contact + wishlist URLs not known yet.
+    contact: 'https://www.nycommonpantry.org/donate-food',
+    pickup:  'https://www.nycommonpantry.org/food-rescue',
+    give:    'https://www.nycommonpantry.org/ways-to-give',
+    volunteer: 'https://www.nycommonpantry.org/volunteer',
+  },
+  // TODO: replace with NYCP's full most-needed list (only examples from our briefs so far).
+  mostNeeded: ['Canned tuna', 'Oats / oatmeal'],
+};
+
+/* ------------ MOCK CLASSIFIER (stand-in until the Claude endpoint exists) ------------
+   Rules come from our team briefs, NOT verified against NYCP's site yet. */
+const MOCK_RULES = [
+  { group: 'cannot_accept', re: /\b(expired|opened|unsealed)\b/, reason: "Expired or opened food can't be accepted.", rule: 'Nothing expired or opened' },
+  { group: 'cannot_accept', re: /\bglass\b/, reason: "Glass containers aren't accepted.", rule: 'No glass' },
+  { group: 'cannot_accept', re: /\b(oreos?|cookies?|chips|candy|candies|soda|junk)\b/, reason: "Junk food isn't accepted.", rule: 'No junk food' },
+  { group: 'cannot_accept', re: /\bjars?\b/, unless: /\bplastic\b/, reason: "Glass containers aren't accepted. If the jar is plastic, it's fine.", rule: 'No glass' },
+  { group: 'contact_first', re: /\b(frozen|condiments?|ketchup|mustard|mayo|mayonnaise|hot sauce|dressing)\b/, reason: 'Contact NYCP before bringing this.', rule: 'Contact us first list' },
+  { group: 'most_needed', re: /\b(tuna|oats|oatmeal)\b/, reason: 'Top of their list!', rule: 'Most-needed list' },
+  { group: 'accepted', re: /\b(diapers?|pet food|dog food|cat food|juice|peanut butter)\b/, reason: 'NYCP accepts this.', rule: 'Accepted items' },
+];
+const MOCK_WEIGHTS = [ // lbs per unit, rough
+  [/tuna|can\b|cans\b/, 0.4], [/oat/, 2.5], [/juice/, 2], [/peanut butter/, 1.1], [/cookie|oreo|chips/, 1],
+  [/sauce/, 1.5], [/diaper/, 3], [/pet food|dog food|cat food/, 5], [/frozen/, 2],
+];
+const NUM_WORDS = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, dozen: 12 };
+
+function mockClassify(text) {
+  const parts = text.split(/,|\n|;|\band\b/i).map(s => s.trim()).filter(Boolean);
+  const items = parts.map(raw => {
+    const low = raw.toLowerCase();
+    const lbsMatch = low.match(/(\d+(?:\.\d+)?)\s*(lbs?|pounds?)\b/);
+    const qMatch = low.match(/^(\d+)\b/) || low.match(/^(a|an|one|two|three|four|five|six|seven|eight|nine|ten|dozen)\b/);
+    const quantity = lbsMatch ? 1 : qMatch ? (Number(qMatch[1]) || NUM_WORDS[qMatch[1]] || 1) : 1;
+    const rule = MOCK_RULES.find(r => r.re.test(low) && !(r.unless && r.unless.test(low)));
+    const unit = (MOCK_WEIGHTS.find(([re]) => re.test(low)) || [null, 1])[1];
+    return {
+      name: raw.replace(/^\d+(?:\.\d+)?\s*(lbs?|pounds?)?\s*(of\s+)?/i, '').replace(/^(a|an)\s+/i, '') || raw,
+      quantity,
+      group: rule ? rule.group : 'unsure',
+      reason: rule ? rule.reason : "We're not sure about this one. Check with NYCP before bringing it.",
+      rule_cited: rule ? rule.rule : '',
+      est_weight_lbs: lbsMatch ? Number(lbsMatch[1]) : +(quantity * unit).toFixed(1),
+    };
+  });
+  return { items, total_est_weight_lbs: +items.reduce((s, i) => s + (i.est_weight_lbs || 0), 0).toFixed(1) };
+}
+
+/* ------------ SAMPLE PHOTO ------------
+   With no apiUrl, the sample photo plays back these items (run through the same mock rules).
+   With apiUrl set, the real photo is sent to Claude instead. */
+const SAMPLE_PHOTO = {
+  src: 'samples/pantry-sample.jpg',
+  items: 'box of penne pasta, glass jar of marinara sauce, bag of ground coffee, can of black beans, box of rolled oats',
+};
+
+/* ------------ CLASSIFY: real endpoint or mock ------------ */
+async function classify(input) {
+  if (CONFIG.apiUrl) {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 20000);
+    try {
+      const res = await fetch(CONFIG.apiUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input), signal: ctrl.signal });
+      if (!res.ok) throw new Error('The checker returned an error (' + res.status + ').');
+      const data = await res.json();
+      if (!data || !Array.isArray(data.items)) throw new Error('The checker sent back something unexpected.');
+      return data;
+    } finally { clearTimeout(t); }
+  }
+  if (input.sample) return mockClassify(SAMPLE_PHOTO.items); // canned items for the sample photo
+  if (input.image) throw new Error("Photo checking isn't connected yet. Type your list instead for now.");
+  return mockClassify(input.text);
+}
+
+/* ------------ helpers ------------ */
+const $ = id => document.getElementById(id);
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const wait = ms => new Promise(r => setTimeout(r, RM ? 0 : ms));
+const GROUPS = {
+  most_needed:   { label: 'Most-needed',   icon: '✓', order: 0 },
+  accepted:      { label: 'Accepted',      icon: '✓', order: 1 },
+  contact_first: { label: 'Contact first', icon: '!', order: 2 },
+  cannot_accept: { label: "Can't accept",  icon: '✕', order: 3 },
+};
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+function fmtLbs(n) { return (n >= 10 ? Math.round(n) : Math.round(n * 10) / 10) + ' lbs'; }
+function cap(s) { s = String(s || 'Item'); return s.charAt(0).toUpperCase() + s.slice(1); }
+function showError(msg) { const e = $('start-error'); e.textContent = msg; e.classList.toggle('show', !!msg); }
+let toastTimer;
+function toast(msg, gold) {
+  const t = $('toast'); t.textContent = msg; t.classList.toggle('gold', !!gold); t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+}
+function show(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === id));
+  $('foot').hidden = id === 's-pack' || id === 's-found';
+  window.scrollTo(0, 0);
+}
+
+/* ------------ state ------------ */
+let items = [];      // normalized items with qty, unit weight, decision
+let photo = null;    // data URL of the last photo
+let idx = 0;         // current card in the deck
+let history = [];    // decisions for undo
+let unlocked = false;
+let scaleMax = 100;
+
+function normalize(data) {
+  return data.items.map((it, i) => {
+    const group = GROUPS[it.group] ? it.group : 'contact_first'; // "unsure" and unknown → contact first
+    const qty = Math.max(1, Math.round(Number(it.quantity) || 1));
+    const w = Number(it.est_weight_lbs) || 0;
+    return { id: i, name: cap(it.name), reason: it.reason || '', rule: it.rule_cited || '', group, unsure: it.group === 'unsure',
+             qty, unit: w / qty, decision: null, asked: false };
+  });
+}
+const weightOf = it => it.unit * it.qty;
+const packed = () => items.filter(i => i.decision === 'pack');
+const bagWeight = () => packed().reduce((s, i) => s + weightOf(i), 0);
+
+/* ------------ run ------------ */
+async function run(input) {
+  showError('');
+  photo = input.image || null;
+  $('scan-wrap').hidden = !photo; $('spin').hidden = !!photo;
+  if (photo) $('thumb').src = photo;
+  show('s-checking');
+  try {
+    const [data] = await Promise.all([classify(input), wait(CONFIG.minCheckMs)]);
+    if (!data.items.length) throw new Error("We couldn't find any items. Try listing them separated by commas.");
+    items = normalize(data).sort((a, b) => GROUPS[a.group].order - GROUPS[b.group].order);
+    reveal();
+  } catch (err) {
+    show('s-start');
+    showError(err.name === 'AbortError' ? 'That took too long. Please try again.' : err.message);
+  }
+}
+
+/* ------------ 3. reveal ------------ */
+async function reveal() {
+  const list = $('found-list'); list.replaceChildren();
+  $('found-thumb').hidden = !photo; if (photo) $('found-thumb').src = photo;
+  $('found-count').textContent = '0'; $('found-word').textContent = 'items';
+  $('reveal-cta').classList.remove('show');
+  show('s-found');
+  // reveal in the order Claude listed them, not sorted, so it feels like a scan
+  const order = [...items].sort((a, b) => a.id - b.id);
+  for (let n = 0; n < order.length; n++) {
+    const it = order[n], g = GROUPS[it.group];
+    const li = el('li');
+    const badge = el('div', 'f-badge', '…');
+    const text = el('div', 'f-text');
+    text.append(el('div', 'f-name', it.name + (it.qty > 1 ? ' × ' + it.qty : '')), el('div', 'f-sub', 'Found'));
+    li.append(badge, text);
+    list.append(li);
+    $('found-count').textContent = String(n + 1);
+    $('found-word').textContent = n === 0 ? 'item' : 'items';
+    setTimeout(() => {
+      badge.textContent = g.icon; badge.classList.add('flip', 'bg-' + it.group);
+      text.lastChild.textContent = it.unsure ? 'Not sure: check with NYCP' : g.label;
+    }, RM ? 0 : 320);
+    await wait(CONFIG.revealStepMs);
+  }
+  await wait(450);
+  $('reveal-cta').classList.add('show');
+}
+
+/* ------------ 4. deck ------------ */
+function startDeck() {
+  items.forEach(i => { i.decision = null; i.asked = false; });
+  idx = 0; history = []; unlocked = false;
+  const possible = items.filter(i => i.group !== 'cannot_accept').reduce((s, i) => s + weightOf(i), 0);
+  scaleMax = Math.max(100, Math.ceil(possible * 1.1 / 25) * 25);
+  $('m-mark').style.left = (CONFIG.pickupOverLbs / scaleMax * 100) + '%';
+  $('m-mark-label').textContent = CONFIG.pickupOverLbs + ' lbs';
+  updateMeter();
+  show('s-pack');
+  renderDeck();
+}
+
+function updateMeter() {
+  const w = bagWeight(), n = packed().length;
+  $('m-lbs').textContent = fmtLbs(w);
+  $('m-count').textContent = n + (n === 1 ? ' item' : ' items');
+  $('m-fill').style.width = Math.min(100, w / scaleMax * 100) + '%';
+  const over = w > CONFIG.pickupOverLbs;
+  $('meter').classList.toggle('unlocked', over);
+  $('m-goal').textContent = over ? '★ Free pickup unlocked' : 'Free pickup for donations over ' + CONFIG.pickupOverLbs + ' lbs';
+  if (over && !unlocked) toast('★ Free pickup unlocked!', true);
+  unlocked = over;
+}
+
+function cardFor(it) {
+  const g = GROUPS[it.group];
+  const c = el('div', 'c3 g-' + it.group);
+  c.setAttribute('role', 'group');
+  c.setAttribute('aria-label', it.name + ', ' + g.label);
+  const stampR = it.group === 'cannot_accept' ? el('div', 'stamp stamp-no', 'NO') : el('div', 'stamp stamp-pack', 'PACK');
+  c.append(stampR, el('div', 'stamp stamp-leave', 'LEAVE'));
+  c.append(el('div', 'c-badge', g.icon + ' ' + (it.unsure ? 'Not sure' : g.label)));
+  c.append(el('div', 'c-name', it.name));
+  c.append(el('div', 'c-reason', it.reason));
+  if (it.rule) c.append(el('div', 'c-rule', 'NYCP rule: ' + it.rule));
+  const contact = el('div', 'c-contact');
+  contact.append(document.createTextNode('Please contact NYCP before bringing this. '));
+  const a = el('a', null, 'Contact NYCP →'); a.href = CONFIG.links.contact; a.target = '_blank'; a.rel = 'noopener';
+  contact.append(a);
+  c.append(contact);
+  const foot = el('div', 'c-foot');
+  const wt = el('div', 'c-weight', '≈ ' + fmtLbs(weightOf(it)));
+  if (it.group !== 'cannot_accept') {
+    const st = el('div', 'stepper');
+    const minus = el('button', null, '−'), plus = el('button', null, '+'), num = el('span', null, String(it.qty));
+    minus.setAttribute('aria-label', 'One fewer'); plus.setAttribute('aria-label', 'One more');
+    const set = q => { it.qty = Math.max(1, q); num.textContent = it.qty; wt.textContent = '≈ ' + fmtLbs(weightOf(it)); };
+    minus.onclick = () => set(it.qty - 1); plus.onclick = () => set(it.qty + 1);
+    st.append(minus, num, plus);
+    foot.append(st);
+  } else {
+    foot.append(el('div', 'c-weight', it.qty > 1 ? '× ' + it.qty : ''));
+  }
+  foot.append(wt);
+  c.append(foot);
+  if (it.asked) c.classList.add('ask');
+  return c;
+}
+
+function renderDeck() {
+  const deck = $('deck'); deck.replaceChildren();
+  if (idx >= items.length) return finishDeck();
+  const next = items[idx + 1];
+  if (next) { const b = cardFor(next); b.classList.add('behind'); b.setAttribute('aria-hidden', 'true'); deck.append(b); }
+  const it = items[idx];
+  const card = cardFor(it);
+  deck.append(card);
+  attachSwipe(card, it);
+  $('pack-progress').textContent = (idx + 1) + ' of ' + items.length;
+  const pb = $('b-pack');
+  pb.classList.toggle('no', it.group === 'cannot_accept');
+  pb.classList.toggle('ask', it.group === 'contact_first' && !it.asked);
+  pb.textContent = it.group === 'cannot_accept' ? "Can't pack ✕" : it.group === 'contact_first' && it.asked ? "I'll contact them →" : 'Pack it →';
+  pb.setAttribute('aria-disabled', it.group === 'cannot_accept' ? 'true' : 'false');
+  $('b-undo').disabled = history.length === 0;
+}
+
+function current() { return $('deck').querySelector('.c3:not(.behind)'); }
+
+function fly(dir) {
+  const card = current(); if (!card) return Promise.resolve();
+  card.classList.remove('dragging');
+  card.style.transform = `translateX(${dir * 130}%) rotate(${dir * 18}deg)`;
+  card.style.opacity = '0';
+  return wait(230);
+}
+function springBack(card) { card.classList.remove('dragging'); card.style.transform = ''; card.querySelectorAll('.stamp').forEach(s => s.style.opacity = 0); }
+
+let busy = false;
+async function decide(decision) {
+  if (busy || idx >= items.length) return;
+  const it = items[idx], card = current();
+  if (decision === 'pack') {
+    if (it.group === 'cannot_accept') {
+      springBack(card);
+      card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake');
+      if (navigator.vibrate) navigator.vibrate(60);
+      toast("NYCP can't take this. " + it.reason);
+      return;
+    }
+    if (it.group === 'contact_first' && !it.asked) {
+      it.asked = true; springBack(card); card.classList.add('ask');
+      renderButtons(it);
+      return;
+    }
+  }
+  busy = true;
+  it.decision = decision;
+  history.push(idx);
+  await fly(decision === 'pack' ? 1 : -1);
+  idx++;
+  updateMeter();
+  busy = false;
+  renderDeck();
+}
+function renderButtons(it) {
+  const pb = $('b-pack');
+  pb.classList.toggle('ask', false);
+  pb.textContent = "I'll contact them →";
+}
+
+function undo() {
+  if (busy || !history.length) return;
+  idx = history.pop();
+  items[idx].decision = null;
+  updateMeter();
+  show('s-pack');
+  renderDeck();
+}
+
+function attachSwipe(card, it) {
+  let startX = 0, dx = 0, active = false;
+  const TH = 90;
+  card.addEventListener('pointerdown', e => {
+    if (e.target.closest('button, a')) return;
+    active = true; startX = e.clientX; dx = 0;
+    card.classList.add('dragging'); card.classList.remove('shake');
+    card.setPointerCapture(e.pointerId);
+  });
+  card.addEventListener('pointermove', e => {
+    if (!active) return;
+    dx = e.clientX - startX;
+    const eff = it.group === 'cannot_accept' && dx > 0 ? dx * 0.35 : dx; // ✕ items resist going right
+    card.style.transform = `translateX(${eff}px) rotate(${eff / 18}deg)`;
+    const r = card.querySelector('.stamp-pack, .stamp-no'), l = card.querySelector('.stamp-leave');
+    r.style.opacity = Math.max(0, Math.min(1, eff / TH));
+    l.style.opacity = Math.max(0, Math.min(1, -eff / TH));
+  });
+  const end = () => {
+    if (!active) return; active = false;
+    if (dx > TH) decide('pack');
+    else if (dx < -TH) decide('leave');
+    else springBack(card);
+  };
+  card.addEventListener('pointerup', end);
+  card.addEventListener('pointercancel', () => { active = false; springBack(card); });
+}
+
+/* ------------ 5. bag ------------ */
+function finishDeck() {
+  const bl = $('bag-list'), hl = $('home-list');
+  bl.replaceChildren(); hl.replaceChildren();
+  packed().forEach(it => {
+    const li = el('li');
+    const left = el('div');
+    left.append(el('div', null, it.name + (it.qty > 1 ? ' × ' + it.qty : '')));
+    if (it.group === 'contact_first') left.append(el('div', 'tag', 'Contact NYCP first'));
+    li.append(left, el('div', 'muted', fmtLbs(weightOf(it))));
+    bl.append(li);
+  });
+  const home = items.filter(i => i.decision === 'leave');
+  home.forEach(it => {
+    const li = el('li');
+    li.append(el('div', null, it.name), el('div', 'small', it.group === 'cannot_accept' ? GROUPS.cannot_accept.label : ''));
+    hl.append(li);
+  });
+  $('bag-empty').hidden = packed().length > 0;
+  $('home-wrap').hidden = home.length === 0;
+  $('weight').textContent = fmtLbs(bagWeight());
+  $('to-next').disabled = packed().length === 0;
+  show('s-bag');
+}
+
+/* ------------ 6. next step ------------ */
+function goNext() {
+  const w = bagWeight();
+  if (w > CONFIG.pickupOverLbs) {
+    $('pick-weight').textContent = fmtLbs(w);
+    show('s-pickup');
+  } else {
+    $('swap-card').hidden = !items.some(i => i.group === 'cannot_accept');
+    $('swap-list').replaceChildren(...CONFIG.mostNeeded.map(n => el('li', null, n)));
+    show('s-dropoff');
+  }
+}
+
+/* Shrink photos before upload (max 1568px, JPEG) */
+function shrinkImage(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const max = 1568, s = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
+      resolve(c.toDataURL('image/jpeg', 0.85));
+    };
+    img.onerror = () => reject(new Error("We couldn't read that photo. Try another one."));
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+/* ------------ wire up ------------ */
+$('map-link').href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(CONFIG.address);
+$('pickup-link').href = CONFIG.links.pickup;
+$('l-give').href = CONFIG.links.give;
+$('l-vol').href = CONFIG.links.volunteer;
+$('threshold').textContent = CONFIG.pickupOverLbs;
+
+$('type-toggle').addEventListener('click', () => {
+  const box = $('typed'), open = !box.classList.contains('open');
+  box.classList.toggle('open', open);
+  $('type-toggle').setAttribute('aria-expanded', open);
+  if (open) $('list').focus();
+});
+$('check-list').addEventListener('click', () => {
+  const text = $('list').value.trim();
+  if (!text) return showError('Type at least one item first.');
+  run({ text });
+});
+$('photo').addEventListener('change', async e => {
+  const file = e.target.files[0]; e.target.value = '';
+  if (!file) return;
+  try { run({ image: await shrinkImage(file) }); } catch (err) { showError(err.message); }
+});
+document.querySelectorAll('[data-demo]').forEach(b => b.addEventListener('click', () => {
+  $('list').value = b.dataset.demo;
+  $('typed').classList.add('open');
+  run({ text: b.dataset.demo });
+}));
+$('sample-photo').addEventListener('click', async () => {
+  if (!CONFIG.apiUrl) return run({ image: SAMPLE_PHOTO.src, sample: true });
+  try {
+    const blob = await (await fetch(SAMPLE_PHOTO.src)).blob();
+    run({ image: await shrinkImage(blob) });
+  } catch (err) { showError("Couldn't load the sample photo. Serve the folder over http, not file://."); }
+});
+$('start-pack').addEventListener('click', startDeck);
+$('b-pack').addEventListener('click', () => decide('pack'));
+$('b-leave').addEventListener('click', () => decide('leave'));
+$('b-undo').addEventListener('click', undo);
+$('repack').addEventListener('click', startDeck);
+$('to-next').addEventListener('click', goNext);
+document.addEventListener('keydown', e => {
+  if (!$('s-pack').classList.contains('active')) return;
+  if (e.key === 'ArrowRight') decide('pack');
+  if (e.key === 'ArrowLeft') decide('leave');
+});
+document.querySelectorAll('[data-back]').forEach(b => b.addEventListener('click', () => show(b.dataset.back)));
+document.querySelectorAll('[data-restart]').forEach(b => b.addEventListener('click', () => { items = []; show('s-start'); }));
+</script>
+</body>
+</html>
