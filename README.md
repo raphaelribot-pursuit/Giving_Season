@@ -6,6 +6,12 @@ A quick checker for people donating to **New York Common Pantry (NYCP)**: name a
 
 > Built **for** NYCP, not in partnership with them.
 
+## The flow
+
+List your items → **Checking** → **Found** (each item revealed with its verdict) → **Pack** (swipe deck: right to pack, left to leave, ✕ items refuse to pack, ⚠️ items ask you to contact NYCP first, live weight meter with the 75 lb pickup line) → **Your bag** → **Drop-off** (hours, map, most-needed swaps) or **Free pickup** (over 75 lbs).
+
+The guided flow is adapted from Raphael's prototype in `can-i-donate/`, running on the verified rules in `app/src/rules.ts`. Weights are rough estimates from typical item sizes, labeled as such, and don't come from NYCP.
+
 ## How it answers
 
 | Result | Meaning | Source list |

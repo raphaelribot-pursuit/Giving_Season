@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect } from "react";
+import Flow from "./Flow";
 import {
-  checkItem,
+
   DROP_OFF,
   LINKS,
   LIST_NAMES,
@@ -8,26 +9,9 @@ import {
   RULES,
   SNAPSHOT_DATE,
   SOURCES,
-  type Result,
+
   type Verdict,
 } from "./rules";
-
-const EXAMPLES = ["Canned tuna", "Peanut butter in a glass jar", "Winter coat", "Opened box of cereal", "Diapers", "Chocolate"];
-
-const VERDICT_COPY: Record<Verdict | "unknown", { label: string; short: string }> = {
-  yes: { label: "Yes, bring it", short: "Accepted" },
-  ask: { label: "Ask NYCP first", short: "Ask first" },
-  no: { label: "Not accepted", short: "Not accepted" },
-  unknown: { label: "Not on NYCP's lists", short: "Not listed" },
-};
-
-function splitItems(raw: string) {
-  return raw
-    .split(/[\n,;]+/)
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .slice(0, 20);
-}
 
 function Icon({ verdict }: { verdict: Verdict | "unknown" }) {
   const paths: Record<string, string> = {
@@ -45,85 +29,11 @@ function Icon({ verdict }: { verdict: Verdict | "unknown" }) {
   );
 }
 
-function ResultCard({ result }: { result: Result }) {
-  const copy = VERDICT_COPY[result.verdict];
-  const others = result.matches.filter((m) => m !== result.primary && m.rule.line !== result.primary?.rule.line);
-  return (
-    <li className={`result result-${result.verdict}`}>
-      <div className="result-head">
-        <Icon verdict={result.verdict} />
-        <div className="result-title">
-          <span className="result-item">{result.query.charAt(0).toUpperCase() + result.query.slice(1)}</span>
-          <span className="result-verdict">{copy.label}</span>
-        </div>
-      </div>
-      {result.primary ? (
-        <div className="result-body">
-          <p className="rule-quote">
-            <span className="rule-list">{LIST_NAMES[result.primary.rule.list]}:</span> “{result.primary.rule.line}”
-          </p>
-          {result.primary.rule.note && <p className="rule-note">{result.primary.rule.note}</p>}
-          {others.length > 0 && (
-            <p className="rule-also">
-              Also matched: {others.map((m) => `“${m.rule.line}”`).join(", ")}. When rules overlap, the stricter one applies.
-            </p>
-          )}
-          <div className="result-foot">
-            <a href={SOURCES[result.primary.rule.source].url} target="_blank" rel="noreferrer">
-              Source: {SOURCES[result.primary.rule.source].label}
-            </a>
-            {result.verdict === "ask" && (
-              <a className="inline-cta" href={LINKS.contact} target="_blank" rel="noreferrer">
-                Contact NYCP →
-              </a>
-            )}
-          </div>
-        </div>
-      ) : (
-        <div className="result-body">
-          <p className="rule-note">
-            We couldn't match this to NYCP's published lists, so we won't guess. Check the full lists below or ask NYCP before bringing it.
-          </p>
-          <div className="result-foot">
-            <a className="inline-cta" href={LINKS.contact} target="_blank" rel="noreferrer">
-              Contact NYCP →
-            </a>
-          </div>
-        </div>
-      )}
-    </li>
-  );
-}
-
 export default function App() {
-  const [draft, setDraft] = useState("");
-  const [items, setItems] = useState<string[]>([]);
-  const [overWeight, setOverWeight] = useState<boolean | null>(null);
-  const resultsRef = useRef<HTMLDivElement>(null);
-
   useEffect(() => {
     const id = decodeURIComponent(window.location.hash.slice(1));
     if (id) document.getElementById(id)?.scrollIntoView();
   }, []);
-
-  const results = useMemo(() => items.map(checkItem), [items]);
-  const counts = useMemo(() => {
-    const c = { yes: 0, ask: 0, no: 0, unknown: 0 };
-    results.forEach((r) => c[r.verdict]++);
-    return c;
-  }, [results]);
-
-  function run(raw: string) {
-    const next = splitItems(raw);
-    if (!next.length) return;
-    setItems(next);
-    requestAnimationFrame(() => resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
-  }
-
-  function addExample(ex: string) {
-    const next = draft.trim() ? `${draft.trim()}, ${ex}` : ex;
-    setDraft(next);
-  }
 
   const grouped = (Object.keys(LIST_NAMES) as (keyof typeof LIST_NAMES)[]).map((key) => ({
     key,
@@ -156,88 +66,12 @@ export default function App() {
             <p className="eyebrow">For donors to New York Common Pantry</p>
             <h1>Know before you go.</h1>
             <p className="lede">
-              List what's in your donation bag. We'll check each item against NYCP's published donation rules and tell you what they can take, what needs a quick call first, and what to leave at home.
+              List what's in your donation bag. We'll check each item against NYCP's published rules, help you pack what they can take, and tell you where to bring it.
             </p>
 
-            <form
-              className="checker"
-              onSubmit={(e) => {
-                e.preventDefault();
-                run(draft);
-              }}
-            >
-              <label htmlFor="items" className="sr-only">Items to donate</label>
-              <textarea
-                id="items"
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    run(draft);
-                  }
-                }}
-                rows={3}
-                placeholder="e.g. canned tuna, rice, winter coat, opened box of cereal"
-              />
-              <div className="checker-row">
-                <div className="examples" aria-label="Try an example">
-                  {EXAMPLES.map((ex) => (
-                    <button type="button" key={ex} className="chip" onClick={() => addExample(ex)}>
-                      + {ex}
-                    </button>
-                  ))}
-                </div>
-                <button type="submit" className="btn-primary" disabled={!draft.trim()}>
-                  Check my bag
-                </button>
-              </div>
-              <p className="hint">Separate items with commas or new lines. Up to 20 items.</p>
-            </form>
+            <Flow />
           </div>
         </section>
-
-        <div ref={resultsRef} className="results-anchor" />
-        {results.length > 0 && (
-          <section className="wrap results-section" aria-live="polite">
-            <div className="results-header">
-              <h2>Your bag</h2>
-              <div className="tally">
-                {counts.yes > 0 && <span className="pill pill-yes">{counts.yes} accepted</span>}
-                {counts.ask > 0 && <span className="pill pill-ask">{counts.ask} ask first</span>}
-                {counts.no > 0 && <span className="pill pill-no">{counts.no} not accepted</span>}
-                {counts.unknown > 0 && <span className="pill pill-unknown">{counts.unknown} not listed</span>}
-              </div>
-            </div>
-            <ul className="results">
-              {results.map((r, i) => (
-                <ResultCard key={`${r.query}-${i}`} result={r} />
-              ))}
-            </ul>
-
-            <div className="weight">
-              <p className="weight-q">Is your total donation more than {PICKUP_THRESHOLD_LBS} lbs?</p>
-              <div className="seg" role="group" aria-label={`More than ${PICKUP_THRESHOLD_LBS} lbs`}>
-                <button type="button" aria-pressed={overWeight === true} onClick={() => setOverWeight(true)}>Yes</button>
-                <button type="button" aria-pressed={overWeight === false} onClick={() => setOverWeight(false)}>No</button>
-              </div>
-              {overWeight === true && (
-                <div className="callout">
-                  <p>
-                    <strong>NYCP offers a complimentary pickup</strong> for donations over {PICKUP_THRESHOLD_LBS} lbs. Contact their food rescue team to arrange it.
-                  </p>
-                  <a className="btn-primary" href={LINKS.pickup} target="_blank" rel="noreferrer">Request a free pickup</a>
-                </div>
-              )}
-              {overWeight === false && (
-                <div className="callout">
-                  <p>Drop off accepted items at the East Harlem Pantry during the hours below.</p>
-                  <a className="btn-secondary" href={DROP_OFF.mapUrl} target="_blank" rel="noreferrer">Open in Maps</a>
-                </div>
-              )}
-            </div>
-          </section>
-        )}
 
         <section className="wrap grid-2" id="dropoff">
           <article className="card">
