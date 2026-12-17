@@ -3,8 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#1f5130">
+<meta name="theme-color" content="#1d317c">
 <title>Can I Donate This?</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght,SOFT,WONK@9..144,300..800,0..100,0..1&display=swap" rel="stylesheet">
 <!--
   Can I Donate This? (built for New York Common Pantry, not with them)
   Single-file, mobile-first prototype. No build step: open this file or serve the folder.
@@ -33,21 +36,26 @@
 -->
 <style>
   :root {
-    --bg: #f6f4ef; --card: #ffffff; --ink: #1d2320; --muted: #5d6661; --line: #e3e0d8;
-    --brand: #1f5130; --brand-ink: #ffffff; --brand-soft: #e6efe8;
+    /* Palette borrowed from nycommonpantry.org: navy #1d317c, indigo #243c96, royal blue #345dfa,
+       cream #f8f6ee, gold #eaaa00. Green / amber / red stay for verdicts, since they carry meaning. */
+    --bg: #f8f6ee; --card: #ffffff; --ink: #1a2250; --muted: #5a6182; --line: #e7e2d4;
+    --brand: #243c96; --brand-dark: #1d317c; --brand-ink: #ffffff; --brand-soft: #e9edfb; --accent: #345dfa;
     --good: #1f7a3d; --good-soft: #e3f3e8;
     --warn: #9a5b00; --warn-soft: #fdf1dc;
     --bad: #b3261e;  --bad-soft: #fbe7e5;
-    --gold: #c98a00;
-    --radius: 16px;
-    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --gold: #eaaa00;
+    --radius: 18px;
+    /* Fraunces: a soft, old-style serif with a cookbook feel. Georgia is the offline fallback. */
+    --font: "Fraunces", Georgia, "Times New Roman", serif;
   }
+  body { font-variation-settings: "SOFT" 100, "WONK" 0; }
+  h1, h2, .bar-title, .c-name, .addr { color: var(--brand-dark); font-variation-settings: "SOFT" 100, "WONK" 1; font-weight: 650; }
   * { box-sizing: border-box; }
   html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font); -webkit-text-size-adjust: 100%; }
   body { min-height: 100dvh; display: flex; flex-direction: column; overflow-x: hidden; }
   .app { width: 100%; max-width: 480px; margin: 0 auto; padding: 0 18px calc(24px + env(safe-area-inset-bottom)); flex: 1; display: flex; flex-direction: column; }
   header.bar { padding: calc(14px + env(safe-area-inset-top)) 0 10px; display: flex; align-items: center; gap: 10px; }
-  .logo { width: 34px; height: 34px; border-radius: 10px; background: var(--brand); color: var(--brand-ink); display: grid; place-items: center; font-weight: 700; font-size: 18px; }
+  .logo { width: 34px; height: 34px; border-radius: 50%; background: var(--brand-dark);color: var(--brand-ink); display: grid; place-items: center; font-weight: 700; font-size: 18px; }
   .bar-title { font-weight: 700; font-size: 16px; }
   .bar-sub { font-size: 12px; color: var(--muted); }
   .screen { display: none; flex: 1; flex-direction: column; animation: fade .2s ease; }
@@ -59,7 +67,7 @@
   .muted { color: var(--muted); }
   .small { font-size: 13px; }
 
-  .btn { appearance: none; border: 0; border-radius: 14px; font: inherit; font-weight: 600; font-size: 17px;
+  .btn { appearance: none; border: 0; border-radius: 999px; font: inherit; font-weight: 600; font-size: 17px;
          min-height: 54px; padding: 14px 18px; width: 100%; cursor: pointer; display: flex; align-items: center;
          justify-content: center; gap: 10px; text-decoration: none; -webkit-tap-highlight-color: transparent; }
   .btn-primary { background: var(--brand); color: var(--brand-ink); }
@@ -68,7 +76,9 @@
   .btn:active { transform: scale(.98); }
   .btn[disabled] { opacity: .4; pointer-events: none; }
   .stack > * + * { margin-top: 12px; }
-  .big-choice { flex-direction: column; min-height: 112px; font-size: 18px; }
+  .big-choice { flex-direction: column; min-height: 112px; font-size: 20px; border-radius: 24px; }
+  .btn-secondary { border-color: var(--brand); color: var(--brand); }
+  a { color: var(--accent); }
   .big-choice .ico { font-size: 30px; line-height: 1; }
   .big-choice .hint { font-weight: 400; font-size: 13px; opacity: .8; }
 
@@ -89,7 +99,7 @@
   .scan { position: relative; overflow: hidden; border-radius: 14px; }
   .scan .thumb { width: min(300px, 80vw); height: auto; max-height: 200px; object-fit: cover; display: block; }
   .scan::after { content: ""; position: absolute; left: 0; right: 0; height: 30%; top: -30%;
-                 background: linear-gradient(to bottom, transparent, rgba(31,81,48,.35), transparent); animation: scan 1.4s ease-in-out infinite; }
+                 background: linear-gradient(to bottom, transparent, rgba(52,93,250,.35), transparent); animation: scan 1.4s ease-in-out infinite; }
   @keyframes scan { to { top: 100%; } }
 
   /* ---- Found (reveal) ---- */
@@ -166,7 +176,7 @@
   .act-pack.ask { background: var(--warn); }
   .deck-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
   .deck-foot .btn-link { width: auto; padding: 0 4px; }
-  .hint { font-size: 12px; color: var(--muted); }
+  .deck-foot .hint { font-size: 12px; color: var(--muted); }
 
   /* ---- Bag ---- */
   .bag-list { list-style: none; margin: 0; padding: 0; }
@@ -354,6 +364,7 @@
   <footer class="foot" id="foot">
     <div>Don't have food?</div>
     <div class="links">
+      <a id="l-wish" target="_blank" rel="noopener">Amazon wishlist</a>
       <a id="l-give" target="_blank" rel="noopener">Donate</a>
       <a id="l-vol" target="_blank" rel="noopener">Volunteer</a>
     </div>
@@ -370,31 +381,77 @@ const CONFIG = {
   revealStepMs: 260,     // gap between items dropping in on the Found screen
   pickupOverLbs: 75,     // over this → free pickup screen
   address: '8 E 109th St, New York, NY 10029',
+  // Links taken from nycommonpantry.org/donate-food on 16 Dec 2026.
   links: {
-    // TODO: confirm each URL on NYCP's site. Contact + wishlist URLs not known yet.
-    contact: 'https://www.nycommonpantry.org/donate-food',
-    pickup:  'https://www.nycommonpantry.org/food-rescue',
-    give:    'https://www.nycommonpantry.org/ways-to-give',
+    contact:   'https://nycommonpantry.org/contact',
+    pickup:    'https://nycommonpantry.org/contact?topic=food-rescue',
+    map:       'https://maps.app.goo.gl/dTR9pRbPnGVYRmU77',
+    wishlist:  'https://www.amazon.com/hz/wishlist/ls/1C0UBG25TRXZT',
+    give:      'https://www.nycommonpantry.org/ways-to-give',
     volunteer: 'https://www.nycommonpantry.org/volunteer',
   },
-  // TODO: replace with NYCP's full most-needed list (only examples from our briefs so far).
-  mostNeeded: ['Canned tuna', 'Oats / oatmeal'],
+  // NYCP's most-needed list (rules/nycp-donation-rules.md), shortened for the swap card.
+  mostNeeded: [
+    'Canned fruit, vegetables and proteins (tuna, chicken, salmon)',
+    'Peanut butter in plastic jars',
+    'Rice, pasta and other grains (1 lb packages)',
+    'Oats and low-sugar cereals',
+    'Fruit cups and applesauce',
+    'Juice boxes',
+    'Healthy snacks in individual packages',
+    'Shelf-stable milk (dairy or non-dairy)',
+  ],
 };
 
 /* ------------ MOCK CLASSIFIER (stand-in until the Claude endpoint exists) ------------
-   Rules come from our team briefs, NOT verified against NYCP's site yet. */
+   Keyword version of NYCP's real lists (rules/nycp-donation-rules.md, copied 16 Dec 2026).
+   First match wins, so order matters: can't-accept checks run before the welcome lists.
+   `rule` quotes the NYCP line the verdict comes from. Anything unmatched → "check with NYCP". */
 const MOCK_RULES = [
-  { group: 'cannot_accept', re: /\b(expired|opened|unsealed)\b/, reason: "Expired or opened food can't be accepted.", rule: 'Nothing expired or opened' },
-  { group: 'cannot_accept', re: /\bglass\b/, reason: "Glass containers aren't accepted.", rule: 'No glass' },
-  { group: 'cannot_accept', re: /\b(oreos?|cookies?|chips|candy|candies|soda|junk)\b/, reason: "Junk food isn't accepted.", rule: 'No junk food' },
-  { group: 'cannot_accept', re: /\bjars?\b/, unless: /\bplastic\b/, reason: "Glass containers aren't accepted. If the jar is plastic, it's fine.", rule: 'No glass' },
-  { group: 'contact_first', re: /\b(frozen|condiments?|ketchup|mustard|mayo|mayonnaise|hot sauce|dressing)\b/, reason: 'Contact NYCP before bringing this.', rule: 'Contact us first list' },
-  { group: 'most_needed', re: /\b(tuna|oats|oatmeal)\b/, reason: 'Top of their list!', rule: 'Most-needed list' },
-  { group: 'accepted', re: /\b(diapers?|pet food|dog food|cat food|juice|peanut butter)\b/, reason: 'NYCP accepts this.', rule: 'Accepted items' },
+  // Can't accept
+  { group: 'cannot_accept', re: /\b(expired|out of date)\b/, reason: "NYCP can't take food past its expiration date.", rule: 'Packaged food past its expiration date' },
+  { group: 'cannot_accept', re: /\b(opened|open|unsealed|half[- ]eaten|partially eaten|leftovers?)\b/, reason: "NYCP can't take food in opened packaging.", rule: 'Food in opened containers or packaging' },
+  { group: 'cannot_accept', re: /\b(alcohol|beer|wine|liquor|vodka|whiskey|rum)\b/, reason: "NYCP can't take alcohol.", rule: 'Alcohol or beverages requiring refrigeration' },
+  { group: 'cannot_accept', re: /\bglass\b/, reason: "NYCP can't take food in glass containers.", rule: 'Food in glass containers' },
+  { group: 'cannot_accept', re: /\bjars?\b/, unless: /\bplastic\b/, reason: "NYCP can't take food in glass jars. If the jar is plastic, it's fine.", rule: 'Food in glass containers' },
+  { group: 'cannot_accept', re: /\b(pastr(y|ies)|cakes?|cupcakes?|donuts?|doughnuts?|candy|candies|chocolate bars?|soda|pop|chips|cookies?|oreos?|junk)\b/, reason: "NYCP can't take junk food like sweets, chips or soda.", rule: 'Pastries, cakes, candy, soda, chips, or other junk food' },
+  { group: 'most_needed', re: /\bmilk\b/, if: /\b(shelf[- ]stable|uht|powdered|boxed|evaporated|condensed)\b/, reason: 'Shelf-stable milk is on their most-needed list!', rule: 'Shelf-stable milk (dairy or non-dairy)' },
+  { group: 'cannot_accept', re: /\b(milk|cream|kefir|refrigerated)\b/, reason: "NYCP can't take drinks that need refrigeration. Shelf-stable milk is welcome.", rule: 'Alcohol or beverages requiring refrigeration' },
+  // Contact first
+  { group: 'contact_first', re: /\b(frozen)\b/, reason: 'Frozen food depends on their freezer space. Contact NYCP first.', rule: 'Frozen food' },
+  { group: 'contact_first', re: /\b(condiments?|ketchup|mustard|mayo|mayonnaise|hot sauce|salad dressing|relish|soy sauce)\b/, reason: 'Condiments depend on current needs. Contact NYCP first.', rule: 'Condiments' },
+  { group: 'contact_first', re: /\b(bulk|case of|cases of|pallet|sack)\b/, reason: 'Bulk packaging depends on their storage space. Contact NYCP first.', rule: 'Food in bulk packaging' },
+  { group: 'contact_first', re: /\b(pots?|pans?|blender|microwave|toaster|kitchen equipment|utensil set)\b/, reason: 'Contact NYCP before bringing kitchen equipment.', rule: 'Kitchen equipment' },
+  { group: 'contact_first', re: /\b(bleach|detergent|cleaning|disinfectant|sponges?)\b/, reason: 'Contact NYCP before bringing cleaning supplies.', rule: 'Cleaning supplies' },
+  { group: 'contact_first', re: /\b(clothes|clothing|coats?|jackets?|shoes|furniture|books?|toys?)\b/, reason: 'Contact NYCP first to check they can use this right now.', rule: 'Clothing / Furniture / Books and toys' },
+  // Most-needed
+  { group: 'most_needed', re: /\bpeanut butter\b/, reason: 'Top of their list! (Plastic jars only.)', rule: 'Peanut butter (plastic jars only)' },
+  { group: 'most_needed', re: /\b(cans?|canned|tins?|tuna|salmon|sardines)\b/, reason: 'Canned food is top of their list!', rule: 'Canned fruit, vegetables, and proteins (such as tuna, chicken, and salmon)' },
+  { group: 'most_needed', re: /\b(rice|pasta|penne|spaghetti|macaroni|noodles|quinoa|couscous|barley|grains?|lentils|dried beans)\b/, unless: /\bsauce\b/, reason: 'Grains are top of their list! 1 lb packages are best.', rule: 'Rice, pasta, and other grains (1 lb. packages preferred)' },
+  { group: 'most_needed', re: /\b(oats|oatmeal|cereal)\b/, reason: 'Top of their list! (Low-sugar cereals.)', rule: 'Oats and low-sugar cereals' },
+  { group: 'most_needed', re: /\b(fruit cups?|applesauce)\b/, reason: 'Top of their list!', rule: 'Fruit cups and applesauce' },
+  { group: 'most_needed', re: /\bjuice box(es)?\b/, reason: 'Top of their list!', rule: 'Juice boxes' },
+  { group: 'most_needed', re: /\b(granola bars?|snack packs?|trail mix)\b/, reason: 'Top of their list if low in sugar, sodium and fat.', rule: 'Healthy snacks in individual packages that are low in sugar, sodium, and fat' },
+  // Other welcome donations
+  { group: 'accepted', re: /\b(produce|fruits?|vegetables?|veggies|apples?|bananas?|oranges?|lemons?|limes?|pears?|grapes|berries|carrots?|broccoli|spinach|lettuce|kale|cabbage|onions?|garlic|potato(es)?|tomato(es)?|peppers?|cucumbers?|squash|zucchini|celery)\b/, reason: 'NYCP welcomes fresh produce.', rule: 'Fresh produce' },
+  { group: 'accepted', re: /\b(baby formula|formula)\b/, reason: 'NYCP welcomes baby formula.', rule: 'Baby formula' },
+  { group: 'accepted', re: /\b(diapers?|wipes)\b/, reason: 'NYCP welcomes diapers.', rule: 'Diapers' },
+  { group: 'accepted', re: /\b(pet food|dog food|cat food)\b/, reason: 'NYCP welcomes pet food.', rule: 'Pet food' },
+  { group: 'accepted', re: /\b(soap|shampoo|toothpaste|toothbrush(es)?|deodorant|lotion|toiletries)\b/, reason: 'NYCP welcomes toiletries.', rule: 'Toiletries and personal hygiene products' },
+  { group: 'accepted', re: /\b(pads|tampons|menstrual|feminine)\b/, reason: 'NYCP welcomes feminine hygiene products.', rule: 'Feminine hygiene products' },
+  { group: 'accepted', re: /\b(towels?|washcloths?)\b/, reason: 'NYCP welcomes new or like-new towels.', rule: 'New or "like-new" bath towels and washcloths' },
+  { group: 'accepted', re: /\b(grocery bags?|tote bags?|reusable bags?)\b/, reason: 'NYCP welcomes reusable grocery bags.', rule: 'Reusable grocery bags (such as Fresh Direct bags)' },
+  { group: 'accepted', re: /\b(cups|plastic utensils|plastic forks|to-go containers|takeout containers)\b/, reason: 'NYCP welcomes these supplies.', rule: 'Paper or plastic cups / Plastic utensils / New to-go containers' },
+  { group: 'accepted', re: /\b(juice|water|sparkling water|sports drinks?)\b/, reason: 'NYCP welcomes shelf-stable groceries and drinks.', rule: 'Shelf-stable beverages (excluding soda, alcohol, or beverages requiring refrigeration)' },
+  { group: 'accepted', re: /\b(flour|sugar|salt|spices?|oil|vinegar|crackers|soup|broth|sauce|honey|jam|beans|nuts|coffee|tea)\b/, reason: 'NYCP welcomes shelf-stable groceries.', rule: 'Shelf-stable groceries' },
+  { group: 'accepted', re: /\b(prepared food|catering|trays?)\b/, reason: 'Welcome if untouched and fresh for at least 1–2 more days.', rule: 'Prepared foods that have gone untouched' },
 ];
-const MOCK_WEIGHTS = [ // lbs per unit, rough
-  [/tuna|can\b|cans\b/, 0.4], [/oat/, 2.5], [/juice/, 2], [/peanut butter/, 1.1], [/cookie|oreo|chips/, 1],
-  [/sauce/, 1.5], [/diaper/, 3], [/pet food|dog food|cat food/, 5], [/frozen/, 2],
+const MOCK_WEIGHTS = [ // rough lbs per unit
+  [/peanut butter/, 1.1], [/milk/, 4], [/egg/, 1.5], [/oil/, 1.5], [/sauce|marinara/, 1.5], [/oat|cereal/, 2],
+  [/rice|pasta|penne|spaghetti|noodles|grain/, 1], [/can\b|cans\b|canned|tuna|beans/, 0.4], [/juice box/, 2], [/juice/, 3],
+  [/apple|lemon|orange|pear/, 0.4], [/banana/, 2], [/onion|potato/, 3], [/carrot|broccoli|bread|garlic/, 1],
+  [/spinach|cheese/, 0.6], [/yogurt/, 2], [/coffee/, 0.75], [/cookie|oreo|chips/, 1],
+  [/diaper/, 3], [/pet food|dog food|cat food/, 5], [/frozen/, 2],
 ];
 const NUM_WORDS = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, dozen: 12 };
 
@@ -405,7 +462,7 @@ function mockClassify(text) {
     const lbsMatch = low.match(/(\d+(?:\.\d+)?)\s*(lbs?|pounds?)\b/);
     const qMatch = low.match(/^(\d+)\b/) || low.match(/^(a|an|one|two|three|four|five|six|seven|eight|nine|ten|dozen)\b/);
     const quantity = lbsMatch ? 1 : qMatch ? (Number(qMatch[1]) || NUM_WORDS[qMatch[1]] || 1) : 1;
-    const rule = MOCK_RULES.find(r => r.re.test(low) && !(r.unless && r.unless.test(low)));
+    const rule = MOCK_RULES.find(r => r.re.test(low) && !(r.unless && r.unless.test(low)) && (!r.if || r.if.test(low)));
     const unit = (MOCK_WEIGHTS.find(([re]) => re.test(low)) || [null, 1])[1];
     return {
       name: raw.replace(/^\d+(?:\.\d+)?\s*(lbs?|pounds?)?\s*(of\s+)?/i, '').replace(/^(a|an)\s+/i, '') || raw,
@@ -762,7 +819,8 @@ function shrinkImage(file) {
 }
 
 /* ------------ wire up ------------ */
-$('map-link').href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(CONFIG.address);
+$('map-link').href = CONFIG.links.map || 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(CONFIG.address);
+$('l-wish').href = CONFIG.links.wishlist;
 $('pickup-link').href = CONFIG.links.pickup;
 $('l-give').href = CONFIG.links.give;
 $('l-vol').href = CONFIG.links.volunteer;
