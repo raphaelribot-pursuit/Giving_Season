@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   checkItem,
   DROP_OFF,
@@ -100,6 +100,11 @@ export default function App() {
   const [items, setItems] = useState<string[]>([]);
   const [overWeight, setOverWeight] = useState<boolean | null>(null);
   const resultsRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const id = decodeURIComponent(window.location.hash.slice(1));
+    if (id) document.getElementById(id)?.scrollIntoView();
+  }, []);
 
   const results = useMemo(() => items.map(checkItem), [items]);
   const counts = useMemo(() => {
