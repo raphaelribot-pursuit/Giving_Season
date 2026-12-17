@@ -31,9 +31,23 @@ Every claim in the app or pitch must trace to a row in [`docs/sources-brief.md`]
 East Harlem Pantry — 8 East 109th Street, New York, NY
 Mon–Sat 9 AM–4 PM · Sun 2–4 PM (from NYCP's site; check before holidays)
 
+## Run it
+
+```bash
+cd app
+bun install        # or npm install
+bun run dev        # local dev server
+bun run build      # static build in app/dist — deploy anywhere (Vercel, Netlify, GitHub Pages)
+```
+
+The checker runs fully in the browser against the rules in `app/src/rules.ts`. There's no LLM and no live scraping, so the answers are deterministic and every one shows the exact NYCP line it came from. Items that don't match a published rule say "Not on NYCP's lists" rather than guessing.
+
 ## Repo layout
 
 ```
+app/
+  src/rules.ts             # every NYCP rule line, its list, source, and match keywords
+  src/App.tsx              # checker UI
 docs/
   nycp-donation-rules.md   # verbatim snapshot of NYCP's rules (do not edit wording)
   sources-brief.md         # data, links, and pitch citations with verification status
