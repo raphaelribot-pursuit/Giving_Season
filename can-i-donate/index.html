@@ -247,7 +247,8 @@
         <button class="chip" data-demo="3 cans tuna, oats, juice boxes">Clean bag</button>
         <button class="chip" data-demo="glass jar of peanut butter, box of cookies, 2 cans tuna">Mixed bag</button>
         <button class="chip" data-demo="200 lbs of produce from my restaurant">Restaurant surplus</button>
-        <button class="chip" id="sample-photo">📷 Sample photo</button>
+        <button class="chip" data-sample="cropped">📷 Sample photo</button>
+        <button class="chip" data-sample="full">📷 Full photo</button>
       </div>
     </div>
   </section>
@@ -421,9 +422,18 @@ function mockClassify(text) {
 /* ------------ SAMPLE PHOTO ------------
    With no apiUrl, the sample photo plays back these items (run through the same mock rules).
    With apiUrl set, the real photo is sent to Claude instead. */
-const SAMPLE_PHOTO = {
-  src: 'samples/pantry-sample.jpg',
-  items: 'box of penne pasta, glass jar of marinara sauce, bag of ground coffee, can of black beans, box of rolled oats',
+const SAMPLE_PHOTOS = {
+  cropped: {
+    src: 'samples/pantry-sample.jpg',
+    items: 'box of penne pasta, glass jar of marinara sauce, bag of ground coffee, can of black beans, box of rolled oats',
+  },
+  // Items listed by hand from the photo, to preview what Claude vision might return.
+  full: {
+    src: 'samples/pantry-full.jpg',
+    items: 'carton of a dozen eggs, 2 cartons of milk, 8 apples, head of broccoli, 2 blocks of cheddar cheese, tub of greek yogurt, '
+         + '2 glass bottles of olive oil, box of penne pasta, glass jar of marinara sauce, bag of ground coffee, can of black beans, '
+         + 'box of rolled oats, 2 lemons, bulb of garlic, bag of onions, bag of baby spinach, loaf of whole-wheat bread, bunch of bananas, bunch of carrots',
+  },
 };
 
 /* ------------ CLASSIFY: real endpoint or mock ------------ */
@@ -439,7 +449,7 @@ async function classify(input) {
       return data;
     } finally { clearTimeout(t); }
   }
-  if (input.sample) return mockClassify(SAMPLE_PHOTO.items); // canned items for the sample photo
+  if (input.sample) return mockClassify(SAMPLE_PHOTOS[input.sample].items); // canned items for a sample photo
   if (input.image) throw new Error("Photo checking isn't connected yet. Type your list instead for now.");
   return mockClassify(input.text);
 }
@@ -779,13 +789,14 @@ document.querySelectorAll('[data-demo]').forEach(b => b.addEventListener('click'
   $('typed').classList.add('open');
   run({ text: b.dataset.demo });
 }));
-$('sample-photo').addEventListener('click', async () => {
-  if (!CONFIG.apiUrl) return run({ image: SAMPLE_PHOTO.src, sample: true });
+document.querySelectorAll('[data-sample]').forEach(b => b.addEventListener('click', async () => {
+  const key = b.dataset.sample, s = SAMPLE_PHOTOS[key];
+  if (!CONFIG.apiUrl) return run({ image: s.src, sample: key });
   try {
-    const blob = await (await fetch(SAMPLE_PHOTO.src)).blob();
+    const blob = await (await fetch(s.src)).blob();
     run({ image: await shrinkImage(blob) });
   } catch (err) { showError("Couldn't load the sample photo. Serve the folder over http, not file://."); }
-});
+}));
 $('start-pack').addEventListener('click', startDeck);
 $('b-pack').addEventListener('click', () => decide('pack'));
 $('b-leave').addEventListener('click', () => decide('leave'));
